@@ -2,13 +2,15 @@ import re
 from datetime import date, time, timedelta
 from decimal import Decimal
 from io import StringIO
-from unittest import skipUnless
+from unittest import mock, skipUnless
 
 from django.contrib.auth.models import User
 from django.contrib.messages import constants as message_constants
 from django.core.management import call_command
 from django.db import IntegrityError, connection, transaction
+from django.core.cache import cache
 from django.test import TestCase
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
 
@@ -17,7 +19,7 @@ from officers.models import (ApplicationReview, Deficiency, DocumentVerification
 
 from applicants.models import Application, ApplicationDocument
 
-from . import qr, queries, services, verification
+from . import api, qr, queries, services, verification
 from .models import NOC, ApplicantProfile, AuditLog, Building, PinCode
 from .signals import _sync_building
 
@@ -2735,3 +2737,383 @@ class PublicVerificationPageTests(TestCase):
                 drawn[row][col + offset] = 1
 
         self.assertEqual(drawn, expected)
+
+
+class SampleDataCommandTests(TestCase):
+    """
+    The dataset a reviewer gets from `manage.py sampledata`.
+
+    Worth testing rather than trusting, because the command is what someone
+    who has just cloned the project runs first: if it breaks, their database
+    stays empty and every query in the submission returns nothing.
+    """
+
+    def test_it_builds_the_whole_workflow(self):
+        call_command('sampledata', verbosity=0)
+
+        self.assertEqual(Application.objects.count(), 8)
+        self.assertEqual(NOC.objects.count(), 3)
+        # Every stage of the workflow is represented.
+        # APPROVED does not appear: the one application that reaches it is
+        # carried on to NOC_ISSUED by the issuance service in the same run.
+        statuses = set(Application.objects.values_list('status', flat=True))
+        self.assertEqual(
+            statuses,
+            {'PENDING', 'UNDER_REVIEW', 'UNDER_INSPECTION', 'DEFICIENT',
+             'NOC_ISSUED'})
+
+    def test_the_normalized_tables_are_filled_by_the_signal(self):
+        # The command never writes Building or ApplicantProfile rows itself;
+        # the post_save receiver does. Their presence is the evidence that
+        # creating data through the ORM exercises the real integration path.
+        call_command('sampledata', verbosity=0)
+
+        self.assertEqual(ApplicantProfile.objects.count(), 4)
+        # Eight applications over seven addresses: two applicants hold
+        # applications against the same building, which is the duplication
+        # the normalized table exists to remove.
+        self.assertEqual(Building.objects.count(), 7)
+        shared = Building.objects.get(address='14 Johri Bazaar')
+        self.assertEqual(shared.applications.count(), 2)
+
+    def test_all_three_certificate_states_exist(self):
+        call_command('sampledata', verbosity=0)
+
+        self.assertEqual(
+            set(NOC.objects.values_list('status', flat=True)),
+            {NOC.STATUS_ACTIVE, NOC.STATUS_EXPIRED, NOC.STATUS_REVOKED})
+
+    def test_every_certificate_verifies(self):
+        # Including the two written directly rather than issued through the
+        # service: their digests are computed the same way, so a certificate
+        # from the sample data is indistinguishable from a real one.
+        call_command('sampledata', verbosity=0)
+
+        for noc in NOC.objects.all():
+            with self.subTest(certificate=noc.noc_number):
+                self.assertTrue(noc.verify_integrity())
+
+    def test_the_issued_certificate_went_through_the_real_gate(self):
+        call_command('sampledata', verbosity=0)
+
+        issued = NOC.objects.get(status=NOC.STATUS_ACTIVE)
+        # issuance_blockers() now reports the certificate itself as the only
+        # obstacle, which means every other condition was satisfied when the
+        # service issued it.
+        reasons = services.issuance_blockers(issued.application)
+        self.assertEqual(len(reasons), 1)
+        self.assertIn(issued.noc_number, reasons[0])
+
+    def test_running_it_twice_does_not_duplicate(self):
+        call_command('sampledata', verbosity=0)
+        call_command('sampledata', verbosity=0)
+
+        self.assertEqual(Application.objects.count(), 8)
+
+    def test_clear_removes_the_data_but_keeps_the_audit_trail(self):
+        call_command('sampledata', verbosity=0)
+        audit_entries = AuditLog.objects.count()
+        self.assertGreater(audit_entries, 0)
+
+        call_command('sampledata', '--clear', verbosity=0)
+
+        self.assertEqual(Application.objects.count(), 0)
+        self.assertEqual(NOC.objects.count(), 0)
+        self.assertEqual(Building.objects.count(), 0)
+        # The log is append-only: removing the subject must not remove the
+        # record that it existed.
+        self.assertEqual(AuditLog.objects.count(), audit_entries)
+
+    def test_accounts_cannot_be_signed_into(self):
+        # Sample data must not ship with working credentials.
+        call_command('sampledata', verbosity=0)
+
+        for account in User.objects.filter(username__startswith='sample_'):
+            with self.subTest(account=account.username):
+                self.assertFalse(account.has_usable_password())
+
+
+class CertificateApiTests(TestCase):
+    """
+    The JSON API other systems call.
+
+    Two things are being protected here. One is the contract: a client that
+    integrated against these shapes should not be broken by a refactor. The
+    other is the boundary — a public endpoint has to refuse bulk access,
+    refuse enumeration, and never return an internal error message.
+    """
+
+    def setUp(self):
+        # The rate limiter counts in the cache, which outlives a test case.
+        # Clearing it keeps each test independent of the order they run in.
+        cache.clear()
+
+        self.applicant = User.objects.create_user('api1', 'a1@example.com', 'pw')
+        self.officer = User.objects.create_user('apiofficer', 'ao@example.com', 'pw')
+        OfficerProfile.objects.create(
+            user=self.officer, officer_id='FO-701', designation='Inspector')
+        self.admin = User.objects.create_user(
+            'deptadmin19', 'admin19@example.com', 'pw', is_staff=True)
+        self.application = make_issuable_application(self.applicant, self.officer)
+        self.noc = services.issue_noc(self.application, actor=self.admin)
+        self.code = self.noc.short_verification_code
+        self.slug = verification.slug_number(self.noc.noc_number)
+
+    def verify_url(self, number=None, code=None):
+        url = reverse('api:certificate_detail', args=[number or self.slug])
+        return url if code is None else f'{url}?code={code}'
+
+    # ------------------------------------------------------------ verifying
+
+    def test_a_genuine_certificate_verifies(self):
+        response = self.client.get(self.verify_url(code=self.code))
+        body = response.json()
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(body['data']['certificate_number'], self.noc.noc_number)
+        self.assertEqual(body['verification']['outcome'], verification.VALID)
+        self.assertTrue(body['verification']['usable_today'])
+        self.assertEqual(body['data']['application']['application_number'],
+                         self.application.application_id)
+
+    def test_the_code_is_required(self):
+        response = self.client.get(self.verify_url())
+
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.json()['error']['code'], 'bad_request')
+        self.assertEqual(response.json()['error']['details']['parameter'], 'code')
+
+    def test_a_wrong_code_is_not_distinguishable_from_an_unknown_number(self):
+        # Both answer 404 with the same code, so the endpoint cannot be used
+        # to discover which certificate numbers exist.
+        wrong = self.client.get(self.verify_url(code='FFFFFFFFFFFF'))
+        missing = self.client.get(self.verify_url(number='FN-2026-90009',
+                                                  code=self.code))
+
+        self.assertEqual(wrong.status_code, 404)
+        self.assertEqual(missing.status_code, 404)
+        self.assertEqual(wrong.json()['error']['code'],
+                         missing.json()['error']['code'])
+
+    def test_a_wrong_code_reveals_nothing_about_the_certificate(self):
+        response = self.client.get(self.verify_url(code='FFFFFFFFFFFF'))
+
+        self.assertNotIn(self.application.full_name, response.content.decode())
+        self.assertNotIn(self.application.building_address,
+                         response.content.decode())
+
+    def test_a_revoked_certificate_is_reported_but_not_usable(self):
+        NOC.objects.filter(pk=self.noc.pk).update(status=NOC.STATUS_REVOKED)
+
+        body = self.client.get(self.verify_url(code=self.code)).json()
+
+        self.assertEqual(body['verification']['outcome'], verification.REVOKED)
+        self.assertFalse(body['verification']['usable_today'])
+        self.assertTrue(body['verification']['genuine'])
+
+    def test_an_altered_certificate_is_reported_as_not_genuine(self):
+        NOC.objects.filter(pk=self.noc.pk).update(
+            valid_until=self.noc.valid_until + timedelta(days=365))
+
+        body = self.client.get(self.verify_url(code=self.code)).json()
+
+        self.assertEqual(body['verification']['outcome'], verification.ALTERED)
+        self.assertFalse(body['verification']['genuine'])
+
+    # --------------------------------------------------------------- listing
+
+    def test_the_list_refuses_anonymous_callers(self):
+        response = self.client.get(reverse('api:certificate_list'))
+
+        self.assertEqual(response.status_code, 401)
+        self.assertEqual(response.json()['error']['code'], 'unauthorized')
+
+    def test_the_list_refuses_a_signed_in_non_administrator(self):
+        # 403 rather than 401: they are authenticated, just not permitted.
+        self.client.force_login(self.applicant)
+
+        response = self.client.get(reverse('api:certificate_list'))
+
+        self.assertEqual(response.status_code, 403)
+        self.assertEqual(response.json()['error']['code'], 'forbidden')
+
+    def test_an_administrator_gets_the_list(self):
+        self.client.force_login(self.admin)
+
+        body = self.client.get(reverse('api:certificate_list')).json()
+
+        self.assertEqual(body['meta']['total'], 1)
+        self.assertEqual(body['data'][0]['certificate_number'],
+                         self.noc.noc_number)
+
+    def test_filtering_by_status(self):
+        self.client.force_login(self.admin)
+
+        active = self.client.get(
+            reverse('api:certificate_list') + '?status=ACTIVE').json()
+        revoked = self.client.get(
+            reverse('api:certificate_list') + '?status=REVOKED').json()
+
+        self.assertEqual(active['meta']['total'], 1)
+        self.assertEqual(revoked['meta']['total'], 0)
+
+    def test_an_unknown_status_is_refused_with_the_allowed_values(self):
+        self.client.force_login(self.admin)
+
+        response = self.client.get(
+            reverse('api:certificate_list') + '?status=BANANA')
+
+        self.assertEqual(response.status_code, 400)
+        self.assertIn('ACTIVE', response.json()['error']['details']['allowed'])
+
+    def test_sorting_is_allow_listed(self):
+        self.client.force_login(self.admin)
+
+        ok = self.client.get(reverse('api:certificate_list') + '?sort=valid_until')
+        bad = self.client.get(reverse('api:certificate_list') + '?sort=application__full_name')
+
+        self.assertEqual(ok.status_code, 200)
+        # A sortable field a client may not name is a 400, not a traversal
+        # into related tables.
+        self.assertEqual(bad.status_code, 400)
+        self.assertEqual(bad.json()['error']['details']['parameter'], 'sort')
+
+    def test_a_huge_page_is_capped_and_says_so(self):
+        self.client.force_login(self.admin)
+
+        body = self.client.get(
+            reverse('api:certificate_list') + '?per_page=100000').json()
+
+        self.assertEqual(body['meta']['per_page'], api.MAX_PAGE_SIZE)
+        self.assertEqual(body['meta']['max_per_page'], api.MAX_PAGE_SIZE)
+
+    def test_a_page_past_the_end_is_empty_rather_than_an_error(self):
+        self.client.force_login(self.admin)
+
+        response = self.client.get(reverse('api:certificate_list') + '?page=99')
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()['data'], [])
+        self.assertFalse(response.json()['meta']['has_next'])
+
+    def test_a_page_that_is_not_a_number_is_refused(self):
+        self.client.force_login(self.admin)
+
+        response = self.client.get(reverse('api:certificate_list') + '?page=abc')
+
+        self.assertEqual(response.status_code, 400)
+
+    def test_the_list_does_not_run_one_query_per_certificate(self):
+        # The N+1 test. Reading each certificate's application details inside
+        # the loop would add a query per row; select_related keeps the count
+        # flat however many rows come back.
+        self.client.force_login(self.admin)
+        url = reverse('api:certificate_list')
+
+        with CaptureQueriesContext(connection) as first:
+            self.client.get(url)
+
+        for index in range(4):
+            application = make_application(
+                self.applicant, building_address=f'{index} Extra Lane')
+            noc = NOC.objects.create(
+                application=application,
+                noc_number=f'FN/2026/5000{index}',
+                issued_at=timezone.now(),
+                valid_from=timezone.localdate(),
+                valid_until=timezone.localdate() + timedelta(days=365))
+            noc.integrity_hash = noc.compute_integrity_hash()
+            noc.save(update_fields=['integrity_hash'])
+
+        with CaptureQueriesContext(connection) as second:
+            body = self.client.get(url).json()
+
+        self.assertEqual(body['meta']['total'], 5)
+        self.assertEqual(len(second.captured_queries),
+                         len(first.captured_queries))
+
+    # ------------------------------------------------------- shape and limits
+
+    def test_every_error_uses_the_same_envelope(self):
+        self.client.force_login(self.admin)
+        responses = [
+            self.client.get(self.verify_url()),                       # 400
+            self.client.get(self.verify_url(code='FFFFFFFFFFFF')),    # 404
+            self.client.post(self.verify_url(code=self.code)),        # 405
+            self.client.get('/api/v1/nothing-here/'),                 # 404
+        ]
+
+        for response in responses:
+            with self.subTest(status=response.status_code):
+                error = response.json()['error']
+                self.assertEqual(error['status'], response.status_code)
+                self.assertIsInstance(error['code'], str)
+                self.assertIsInstance(error['message'], str)
+
+    def test_a_disallowed_method_names_what_is_allowed(self):
+        response = self.client.post(self.verify_url(code=self.code))
+
+        self.assertEqual(response.status_code, 405)
+        self.assertEqual(response['Allow'], 'GET')
+
+    def test_an_unknown_path_answers_json_not_html(self):
+        response = self.client.get('/api/v9/anything/')
+
+        self.assertEqual(response.status_code, 404)
+        self.assertEqual(response['Content-Type'], 'application/json')
+
+    def test_the_rate_limiter_stops_enumeration(self):
+        url = self.verify_url(code='FFFFFFFFFFFF')
+
+        statuses = [self.client.get(url).status_code
+                    for _ in range(api.PUBLIC_RATE_LIMIT + 2)]
+
+        self.assertEqual(statuses[0], 404)          # allowed, just wrong
+        self.assertEqual(statuses[-1], 429)         # refused outright
+        self.assertEqual(statuses.count(429), 2)
+
+    def test_the_rate_limited_response_says_when_to_retry(self):
+        url = self.verify_url(code=self.code)
+        for _ in range(api.PUBLIC_RATE_LIMIT + 1):
+            response = self.client.get(url)
+
+        self.assertEqual(response.status_code, 429)
+        self.assertEqual(response['Retry-After'], str(api.PUBLIC_RATE_WINDOW))
+
+    def test_the_administrator_list_is_not_rate_limited(self):
+        # The limit exists to stop an anonymous script walking the series.
+        # Applying it to the department's own tooling would be an own goal.
+        self.client.force_login(self.admin)
+        url = reverse('api:certificate_list')
+
+        statuses = {self.client.get(url).status_code
+                    for _ in range(api.PUBLIC_RATE_LIMIT + 5)}
+
+        self.assertEqual(statuses, {200})
+
+    def test_an_unexpected_failure_does_not_leak_internals(self):
+        # What the API says when something genuinely breaks. The real message
+        # goes to the log; the client gets one flat sentence.
+        with mock.patch.object(
+                api.verification, 'check',
+                side_effect=RuntimeError('relation "adminpanel_noc" does not exist')):
+            with self.assertLogs('adminpanel.api', level='ERROR'):
+                response = self.client.get(self.verify_url(code=self.code))
+
+        self.assertEqual(response.status_code, 500)
+        body = response.content.decode()
+        self.assertNotIn('adminpanel_noc', body)
+        self.assertNotIn('Traceback', body)
+        self.assertEqual(response.json()['error']['code'], 'server_error')
+
+    def test_responses_carry_the_api_version(self):
+        response = self.client.get(self.verify_url(code=self.code))
+
+        self.assertEqual(response['X-API-Version'], api.API_VERSION)
+
+    def test_the_index_lists_the_endpoints(self):
+        body = self.client.get(reverse('api:index')).json()
+
+        self.assertEqual(body['version'], api.API_VERSION)
+        self.assertTrue(any('certificates' in endpoint['path']
+                            for endpoint in body['endpoints']))

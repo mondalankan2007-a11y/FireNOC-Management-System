@@ -134,6 +134,83 @@ else:
     }
 
 
+# ---------------------------------------------------------------------------
+# Security headers and cookie policy
+# ---------------------------------------------------------------------------
+# Most of these match Django's own defaults. They are written out anyway: a
+# default is something nobody decided, and a reviewer cannot tell the
+# difference between a setting that was considered and one that was never
+# read. Stating them makes the policy reviewable in one place.
+
+# Refuse to guess a response's content type from its bytes. Without it a
+# browser may decide an uploaded file is HTML and run it.
+SECURE_CONTENT_TYPE_NOSNIFF = True
+
+# This application is never meant to appear inside a frame, so clickjacking
+# has no legitimate case to accommodate.
+X_FRAME_OPTIONS = 'DENY'
+
+# Send the full referrer within our own site and nothing to other origins, so
+# a certificate verification URL — which contains its verification code — is
+# not handed to whatever site a user clicks through to next.
+SECURE_REFERRER_POLICY = 'same-origin'
+
+# JavaScript has no reason to read either cookie: forms carry the CSRF token
+# through {% csrf_token %}, not through script.
+SESSION_COOKIE_HTTPONLY = True
+CSRF_COOKIE_HTTPONLY = True
+
+# Cookies are not sent on cross-site requests, which blunts CSRF before the
+# token check is even reached.
+SESSION_COOKIE_SAMESITE = 'Lax'
+CSRF_COOKIE_SAMESITE = 'Lax'
+
+# HTTPS-only settings are opt-in through the environment rather than tied to
+# DEBUG. Tying them to DEBUG would switch them on during the test run, where
+# every request is plain HTTP, and redirect the entire suite to https://.
+if os.getenv('SECURE_SSL', 'False') == 'True':
+    SECURE_SSL_REDIRECT = True
+    SESSION_COOKIE_SECURE = True
+    CSRF_COOKIE_SECURE = True
+    SECURE_HSTS_SECONDS = 31536000
+    SECURE_HSTS_INCLUDE_SUBDOMAINS = True
+    SECURE_HSTS_PRELOAD = True
+
+
+# ---------------------------------------------------------------------------
+# SQL query logging (development only, opt-in)
+# ---------------------------------------------------------------------------
+# Prints every SQL statement Django runs, with its timing, to the console.
+# Useful for seeing what an endpoint actually asks the database — whether a
+# list view runs two queries or one per row, and what the LIMIT/OFFSET of a
+# paginated request works out to.
+#
+# Off by default because it is noisy and slows things down. Django only
+# records queries when DEBUG is on, so this does nothing in production even
+# if the variable is set.
+if os.getenv('SQL_LOGGING', 'False') == 'True':
+    LOGGING = {
+        'version': 1,
+        'disable_existing_loggers': False,
+        'formatters': {
+            'sql': {'format': '[sql %(duration).3fs] %(sql)s'},
+        },
+        'handlers': {
+            'sql_console': {
+                'class': 'logging.StreamHandler',
+                'formatter': 'sql',
+            },
+        },
+        'loggers': {
+            'django.db.backends': {
+                'handlers': ['sql_console'],
+                'level': 'DEBUG',
+                'propagate': False,
+            },
+        },
+    }
+
+
 # Password validation
 # https://docs.djangoproject.com/en/6.1/ref/settings/#auth-password-validators
 
