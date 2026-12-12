@@ -16,8 +16,9 @@ from django.db.models import Q
 from django.http import HttpResponse, Http404
 from django.shortcuts import render, redirect, get_object_or_404
 from django.urls import reverse
+from django.utils import timezone
 from django.utils.http import url_has_allowed_host_and_scheme
-from .models import Application, ApplicationDocument, Notification
+from .models import Application, ApplicationDocument, Notification, FeePayment, calculate_application_fee
 from officers.models import (
     Inspection,
     InspectionReport,
@@ -1909,5 +1910,46 @@ def application_renew(request, application_id):
         'application_type_choices': Application.APPLICATION_TYPE_CHOICES,
         'current_year': current_year,
     })
+
+
+@login_required(login_url='login')
+def application_fee(request, application_id):
+    """
+    Display calculated Fire NOC application fee and handle online fee payment
+    (with printable receipt). Strictly enforces applicant ownership.
+    """
+    application = get_object_or_404(
+        Application.objects.filter(applicant=request.user),
+        pk=application_id,
+    )
+    amount = calculate_application_fee(application)
+    payment, _ = FeePayment.objects.get_or_create(
+        application=application,
+        defaults={'amount': amount},
+    )
+
+    if request.method == 'POST' and payment.status != FeePayment.STATUS_PAID:
+        method = request.POST.get('payment_method', 'ONLINE').strip() or 'ONLINE'
+        payment.status = FeePayment.STATUS_PAID
+        payment.payment_method = method[:30]
+        payment.transaction_id = f"TXN-{application.pk:04d}-{int(timezone.now().timestamp())}"
+        payment.paid_at = timezone.now()
+        payment.save()
+
+        Notification.objects.create(
+            user=request.user,
+            application=application,
+            title=f"Fee Payment Received: {application.application_id}",
+            message=f"Payment of INR {payment.amount} received (Ref: {payment.transaction_id}).",
+            link=reverse('applicants:application_fee', args=[application.pk]),
+        )
+        messages.success(request, f"Payment of INR {payment.amount} successful! Transaction ID: {payment.transaction_id}")
+        return redirect('applicants:application_fee', application_id=application.pk)
+
+    return render(request, 'applicants/application_fee.html', {
+        'application': application,
+        'payment': payment,
+    })
+
 
 

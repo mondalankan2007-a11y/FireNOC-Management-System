@@ -249,3 +249,58 @@ class Notification(models.Model):
 
     def __str__(self):
         return f"{self.user.username}: {self.title}"
+
+
+def calculate_application_fee(application):
+    """
+    Calculate Fire NOC scrutiny and inspection fee in INR based on
+    occupancy type, number of floors, and built-up area.
+    """
+    from decimal import Decimal
+    base_fees = {
+        'RESIDENTIAL': Decimal('1500.00'),
+        'BUSINESS': Decimal('3000.00'),
+        'EDUCATIONAL': Decimal('2000.00'),
+        'HEALTHCARE': Decimal('2500.00'),
+        'ASSEMBLY': Decimal('4000.00'),
+        'INDUSTRIAL': Decimal('5000.00'),
+        'STORAGE': Decimal('4500.00'),
+        'MIXED_USE': Decimal('3500.00'),
+    }
+    base = base_fees.get(application.occupancy_type, Decimal('2500.00'))
+    floor_surcharge = Decimal(max(0, (application.num_floors or 1) - 1)) * Decimal('250.00')
+    area_surcharge = (Decimal(application.builtup_area or 0) / Decimal('100.00')).quantize(Decimal('0.01')) * Decimal('100.00')
+    if application.application_type == 'RENEWAL':
+        return ((base + floor_surcharge + area_surcharge) * Decimal('0.75')).quantize(Decimal('0.01'))
+    return (base + floor_surcharge + area_surcharge).quantize(Decimal('0.01'))
+
+
+class FeePayment(models.Model):
+    """Tracks application fee calculation and payment receipt for a Fire NOC Application."""
+    STATUS_PENDING = 'PENDING'
+    STATUS_PAID = 'PAID'
+
+    STATUS_CHOICES = [
+        (STATUS_PENDING, 'Pending Payment'),
+        (STATUS_PAID, 'Paid'),
+    ]
+
+    application = models.OneToOneField(
+        Application,
+        on_delete=models.CASCADE,
+        related_name='fee_payment',
+    )
+    amount = models.DecimalField(max_digits=10, decimal_places=2)
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default=STATUS_PENDING)
+    transaction_id = models.CharField(max_length=64, blank=True, default='')
+    payment_method = models.CharField(max_length=30, default='ONLINE')
+    paid_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-created_at']
+        verbose_name = 'Fee Payment'
+        verbose_name_plural = 'Fee Payments'
+
+    def __str__(self):
+        return f"{self.application.application_id} - INR {self.amount} ({self.status})"

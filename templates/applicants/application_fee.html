@@ -1,0 +1,84 @@
+{% extends 'base.html' %}
+
+{% block title %}Fee Payment & Receipt – {{ application.application_id }} | FireNOC Management System{% endblock %}
+
+{% block content %}
+<div class="container py-4">
+    <div class="d-print-none d-flex justify-content-between align-items-center mb-4">
+        <nav aria-label="breadcrumb">
+            <ol class="breadcrumb mb-0">
+                <li class="breadcrumb-item"><a href="{% url 'applicants:dashboard' %}">Dashboard</a></li>
+                <li class="breadcrumb-item"><a href="{% url 'applicants:application_details' application.pk %}">{{ application.application_id }}</a></li>
+                <li class="breadcrumb-item active" aria-current="page">Fee &amp; Receipt</li>
+            </ol>
+        </nav>
+        <a href="{% url 'applicants:application_details' application.pk %}" class="btn btn-sm btn-outline-secondary">
+            <i class="bi bi-arrow-left me-1"></i>Back to Application
+        </a>
+    </div>
+
+    {% if messages %}
+        {% for message in messages %}
+            <div class="alert alert-{{ message.tags|default:'info' }} alert-dismissible fade show d-print-none" role="alert">
+                {{ message }}
+                <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+            </div>
+        {% endfor %}
+    {% endif %}
+
+    <div class="row justify-content-center">
+        <div class="col-lg-8">
+            <div class="card border-0 shadow-sm">
+                <div class="card-header bg-white py-3 d-flex justify-content-between align-items-center">
+                    <h5 class="fw-bold mb-0"><i class="bi bi-receipt text-danger me-2"></i>Fire NOC Scrutiny &amp; Inspection Fee</h5>
+                    {% if payment.status == 'PAID' %}
+                        <span class="badge bg-success fs-6 px-3 py-1"><i class="bi bi-check-circle-fill me-1"></i>PAID</span>
+                    {% else %}
+                        <span class="badge bg-warning text-dark fs-6 px-3 py-1">PENDING PAYMENT</span>
+                    {% endif %}
+                </div>
+                <div class="card-body p-4">
+                    <dl class="row small mb-4">
+                        <dt class="col-sm-4 text-muted">Application Reference</dt>
+                        <dd class="col-sm-8 fw-bold">{{ application.application_id }}</dd>
+                        <dt class="col-sm-4 text-muted">Building Name</dt>
+                        <dd class="col-sm-8">{{ application.building_name }}</dd>
+                        <dt class="col-sm-4 text-muted">Occupancy / Type</dt>
+                        <dd class="col-sm-8">{{ application.get_occupancy_type_display }} ({{ application.get_application_type_display }})</dd>
+                        <dt class="col-sm-4 text-muted">Floors &amp; Built-up Area</dt>
+                        <dd class="col-sm-8">{{ application.num_floors }} floors &bull; {{ application.builtup_area }} sq.m</dd>
+                        <dt class="col-sm-4 text-muted">Calculated Fee</dt>
+                        <dd class="col-sm-8 fw-bold fs-5 text-danger">INR {{ payment.amount }}</dd>
+                    </dl>
+
+                    {% if payment.status == 'PAID' %}
+                        <div class="p-3 bg-success-subtle border border-success-subtle rounded mb-3 small">
+                            <div><strong>Transaction ID:</strong> <span class="font-monospace">{{ payment.transaction_id }}</span></div>
+                            <div><strong>Payment Method:</strong> {{ payment.payment_method }}</div>
+                            <div><strong>Paid On:</strong> {{ payment.paid_at|date:"d M Y, H:i" }}</div>
+                        </div>
+                        <button onclick="window.print()" class="btn btn-outline-dark d-print-none">
+                            <i class="bi bi-printer me-1"></i>Print Fee Receipt
+                        </button>
+                    {% else %}
+                        <form method="post" class="border-top pt-3">
+                            {% csrf_token %}
+                            <div class="mb-3">
+                                <label class="form-label small fw-semibold">Select Payment Method</label>
+                                <select name="payment_method" class="form-select">
+                                    <option value="UPI">UPI / QR Payment</option>
+                                    <option value="NET_BANKING">Net Banking</option>
+                                    <option value="CARD">Debit / Credit Card</option>
+                                </select>
+                            </div>
+                            <button type="submit" class="btn btn-danger px-4 fw-semibold">
+                                <i class="bi bi-credit-card me-1"></i>Pay INR {{ payment.amount }} Now
+                            </button>
+                        </form>
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

@@ -48,4 +48,7 @@ urlpatterns = [
     path('notifications/', views.notifications_list, name='notifications'),
     path('notifications/<int:notification_id>/read/', views.notification_mark_read, name='notification_mark_read'),
     path('applications/<int:application_id>/renew/', views.application_renew, name='application_renew'),
+
+    # Fee Payment & Receipt
+    path('applications/<int:application_id>/fee/', views.application_fee, name='application_fee'),
 ]

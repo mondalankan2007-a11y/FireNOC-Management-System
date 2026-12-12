@@ -507,6 +507,9 @@
                     <a href="{% url 'applicants:application_deficiencies' application.id %}" class="btn btn-outline-warning text-dark fw-semibold">
                         <i class="bi bi-exclamation-triangle me-1"></i>Deficiencies
                     </a>
+                    <a href="{% url 'applicants:application_fee' application.id %}" class="btn btn-outline-success fw-semibold">
+                        <i class="bi bi-receipt me-1"></i>Fee &amp; Receipt
+                    </a>
                     <a href="{% url 'applicants:application_timeline' application.id %}" class="btn btn-outline-primary">
                         <i class="bi bi-clock-history me-1"></i>Status Timeline
                     </a>

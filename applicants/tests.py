@@ -2945,5 +2945,28 @@ class ApplicantModuleIntegrationTests(TestCase):
         self.assertContains(resp_renew, 'Beta Complex')
         self.assertContains(resp_renew, 'RENEWAL')
 
+    def test_12_fee_calculation_payment_and_isolation(self):
+        """Applicants can view calculated fee, pay it, and get a receipt; other applicants get 404."""
+        from applicants.models import FeePayment
+
+        fee_url = reverse('applicants:application_fee', args=[self.app_pending.pk])
+        self.client.force_login(self.applicant_1)
+
+        resp_get = self.client.get(fee_url)
+        self.assertEqual(resp_get.status_code, 200)
+        self.assertContains(resp_get, 'PENDING PAYMENT')
+
+        resp_post = self.client.post(fee_url, {'payment_method': 'UPI'}, follow=True)
+        self.assertEqual(resp_post.status_code, 200)
+        self.assertContains(resp_post, 'PAID')
+        payment = FeePayment.objects.get(application=self.app_pending)
+        self.assertEqual(payment.status, FeePayment.STATUS_PAID)
+        self.assertTrue(payment.transaction_id.startswith('TXN-'))
+
+        # Ownership check
+        self.client.force_login(self.applicant_2)
+        self.assertEqual(self.client.get(fee_url).status_code, 404)
+
+
 
 
