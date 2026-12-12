@@ -150,7 +150,7 @@
                     <div class="dashboard-stat-card stat-amber h-100">
                         <div class="d-flex justify-content-between align-items-center">
                             <div>
-                                <small class="text-muted fw-semibold text-uppercase d-block mb-1">Pending Review</small>
+                                <small class="text-muted fw-semibold text-uppercase d-block mb-1">Pending Applications</small>
                                 <div class="dashboard-stat-number text-warning-emphasis">{{ stats.pending_applications }}</div>
                             </div>
                             <div class="dashboard-stat-icon bg-warning-subtle text-warning">
@@ -160,55 +160,8 @@
                     </div>
                 </div>
 
-                <!-- Card 3: Applications Under Review -->
+                <!-- Card 3: Approved Applications -->
                 <div class="col-xl-3 col-sm-6">
-                    <div class="dashboard-stat-card stat-navy h-100">
-                        <div class="d-flex justify-content-between align-items-center">
-                            <div>
-                                <small class="text-muted fw-semibold text-uppercase d-block mb-1">Under Review</small>
-                                <div class="dashboard-stat-number text-info">{{ stats.under_review_applications }}</div>
-                            </div>
-                            <div class="dashboard-stat-icon bg-info-subtle text-info">
-                                <i class="bi bi-file-earmark-text"></i>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-
-                <!-- Card 4: Inspections Scheduled -->
-                <div class="col-xl-3 col-sm-6">
-                    <div class="dashboard-stat-card stat-amber h-100">
-                        <div class="d-flex justify-content-between align-items-center">
-                            <div>
-                                <small class="text-muted fw-semibold text-uppercase d-block mb-1">Inspections Scheduled</small>
-                                <div class="dashboard-stat-number text-primary">{{ stats.inspections_scheduled }}</div>
-                            </div>
-                            <div class="dashboard-stat-icon bg-primary-subtle text-primary">
-                                <i class="bi bi-calendar-event"></i>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-            </div>
-
-            <div class="row g-3 mb-4">
-                <!-- Card 5: Deficiencies Requiring Attention -->
-                <div class="col-xl-4 col-sm-6">
-                    <div class="dashboard-stat-card stat-red h-100">
-                        <div class="d-flex justify-content-between align-items-center">
-                            <div>
-                                <small class="text-muted fw-semibold text-uppercase d-block mb-1">Deficiencies Requiring Attention</small>
-                                <div class="dashboard-stat-number text-danger">{{ stats.deficiencies_attention }}</div>
-                            </div>
-                            <div class="dashboard-stat-icon bg-danger-subtle text-danger">
-                                <i class="bi bi-exclamation-triangle"></i>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-
-                <!-- Card 6: Approved Applications -->
-                <div class="col-xl-4 col-sm-6">
                     <div class="dashboard-stat-card stat-green h-100">
                         <div class="d-flex justify-content-between align-items-center">
                             <div>
@@ -222,8 +175,8 @@
                     </div>
                 </div>
 
-                <!-- Card 7: NOCs Issued -->
-                <div class="col-xl-4 col-sm-6">
+                <!-- Card 4: NOCs Issued -->
+                <div class="col-xl-3 col-sm-6">
                     <div class="dashboard-stat-card stat-red h-100">
                         <div class="d-flex justify-content-between align-items-center">
                             <div>
@@ -236,6 +189,19 @@
                         </div>
                     </div>
                 </div>
+            </div>
+
+            <!-- Compact Live Activity Strip -->
+            <div class="d-flex flex-wrap gap-2 mb-4">
+                <span class="badge bg-white text-dark border shadow-sm px-3 py-2 fw-normal">
+                    <i class="bi bi-file-earmark-text text-info me-1"></i>Under Review: <strong>{{ stats.under_review_applications }}</strong>
+                </span>
+                <span class="badge bg-white text-dark border shadow-sm px-3 py-2 fw-normal">
+                    <i class="bi bi-calendar-event text-primary me-1"></i>Inspections Scheduled: <strong>{{ stats.inspections_scheduled }}</strong>
+                </span>
+                <a href="{% url 'applicants:my_deficiencies' %}" class="badge bg-white text-dark border shadow-sm px-3 py-2 fw-normal text-decoration-none">
+                    <i class="bi bi-exclamation-triangle text-danger me-1"></i>Deficiencies Requiring Attention: <strong class="text-danger">{{ stats.deficiencies_attention }}</strong>
+                </a>
             </div>
 
             <!-- 3. Recent Applications Section -->

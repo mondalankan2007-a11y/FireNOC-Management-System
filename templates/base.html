@@ -50,39 +50,39 @@
 
             <!-- Navigation Links -->
             <div class="collapse navbar-collapse" id="portalNavbar">
-                <ul class="navbar-nav me-auto mb-2 mb-lg-0 ms-lg-3">
+                <ul class="navbar-nav me-auto mb-2 mb-lg-0 ms-lg-3 flex-nowrap">
                     <li class="nav-item">
-                        <a class="nav-link {% if request.resolver_match.url_name == 'home' and request.path == '/' %}active{% endif %}" {% if request.resolver_match.url_name == 'home' and request.path == '/' %}aria-current="page"{% endif %} href="{% url 'home' %}">
+                        <a class="nav-link text-nowrap {% if request.resolver_match.url_name == 'home' and request.path == '/' %}active{% endif %}" {% if request.resolver_match.url_name == 'home' and request.path == '/' %}aria-current="page"{% endif %} href="{% url 'home' %}">
                             <i class="bi bi-house-door me-1"></i>Home
                         </a>
                     </li>
                     <li class="nav-item">
-                        <a class="nav-link" href="{% url 'home' %}#about">
+                        <a class="nav-link text-nowrap" href="{% url 'home' %}#about">
                             About
                         </a>
                     </li>
                     <li class="nav-item">
-                        <a class="nav-link" href="{% url 'home' %}#how-it-works">
+                        <a class="nav-link text-nowrap" href="{% url 'home' %}#how-it-works">
                             How It Works
                         </a>
                     </li>
                     <li class="nav-item">
-                        <a class="nav-link" href="#contact">
+                        <a class="nav-link text-nowrap" href="#contact">
                             Contact
                         </a>
                     </li>
                     <li class="nav-item">
-                        <a class="nav-link {% if 'applicant' in request.path %}active{% endif %}" {% if 'applicant' in request.path %}aria-current="page"{% endif %} href="{% url 'applicants:applicant_home' %}">
+                        <a class="nav-link text-nowrap {% if 'applicant' in request.path %}active{% endif %}" {% if 'applicant' in request.path %}aria-current="page"{% endif %} href="{% url 'applicants:applicant_home' %}">
                             <i class="bi bi-person-badge me-1"></i>Applicant Portal
                         </a>
                     </li>
                     <li class="nav-item">
-                        <a class="nav-link {% if 'officer' in request.path %}active{% endif %}" {% if 'officer' in request.path %}aria-current="page"{% endif %} href="{% url 'officers:officer_home' %}">
+                        <a class="nav-link text-nowrap {% if 'officer' in request.path %}active{% endif %}" {% if 'officer' in request.path %}aria-current="page"{% endif %} href="{% url 'officers:officer_home' %}">
                             <i class="bi bi-shield-check me-1"></i>Officer Portal
                         </a>
                     </li>
                     <li class="nav-item">
-                        <a class="nav-link {% if 'admin-panel' in request.path %}active{% endif %}" {% if 'admin-panel' in request.path %}aria-current="page"{% endif %} href="{% url 'adminpanel:admin_home' %}">
+                        <a class="nav-link text-nowrap {% if 'admin-panel' in request.path %}active{% endif %}" {% if 'admin-panel' in request.path %}aria-current="page"{% endif %} href="{% url 'adminpanel:admin_home' %}">
                             <i class="bi bi-gear me-1"></i>Admin Portal
                         </a>
                     </li>
