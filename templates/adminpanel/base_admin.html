@@ -96,10 +96,10 @@ rather than repeated per page. Child templates fill in:
                         </a>
 
                         <!-- 7. Reports & Analytics -->
-                        <span class="nav-link disabled text-muted" aria-disabled="true">
+                        <a class="nav-link {% if 'reports' in request.resolver_match.url_name %}active{% endif %}"
+                           href="{% url 'adminpanel:reports' %}">
                             <i class="bi bi-graph-up-arrow me-2"></i>Reports
-                            <span class="badge bg-light text-muted border ms-auto small fw-normal">Soon</span>
-                        </span>
+                        </a>
 
                         <!-- 8. System Audit Trail -->
                         <span class="nav-link disabled text-muted" aria-disabled="true">

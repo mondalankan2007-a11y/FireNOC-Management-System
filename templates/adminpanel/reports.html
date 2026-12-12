@@ -1,0 +1,86 @@
+{% extends 'adminpanel/base_admin.html' %}
+
+{% block page_title %}Reports &amp; Analytics{% endblock %}
+{% block breadcrumb %}
+<li class="breadcrumb-item"><a href="{% url 'adminpanel:dashboard' %}">Admin Dashboard</a></li>
+<li class="breadcrumb-item active" aria-current="page">Reports</li>
+{% endblock %}
+
+{% block admin_page_heading %}Departmental Analytics &amp; Reports{% endblock %}
+{% block admin_page_subtitle %}Live breakdown of Fire NOC applications by status, occupancy, and city, with CSV export.{% endblock %}
+
+{% block admin_content %}
+<div class="d-flex justify-content-between align-items-center mb-4">
+    <div class="small text-muted">
+        Total Applications: <strong class="text-dark">{{ total_applications }}</strong> &bull;
+        Issued NOCs: <strong class="text-success">{{ total_nocs }}</strong>
+    </div>
+    <a href="{% url 'adminpanel:export_applications_csv' %}" class="btn btn-danger btn-sm px-3">
+        <i class="bi bi-filetype-csv me-1"></i>Export Applications CSV
+    </a>
+</div>
+
+<div class="row g-4 mb-4">
+    <div class="col-md-6">
+        <div class="card border-0 shadow-sm h-100">
+            <div class="card-header bg-white py-3 fw-bold">Applications by Status</div>
+            <div class="card-body">
+                <canvas id="statusChart" height="220"></canvas>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-6">
+        <div class="card border-0 shadow-sm h-100">
+            <div class="card-header bg-white py-3 fw-bold">Applications by Occupancy</div>
+            <div class="card-body">
+                <canvas id="occupancyChart" height="220"></canvas>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="card border-0 shadow-sm">
+    <div class="card-header bg-white py-3 fw-bold">Top Cities by Applications</div>
+    <div class="card-body p-0">
+        <table class="table table-sm table-hover mb-0">
+            <thead class="table-light">
+                <tr><th class="ps-3">City</th><th class="text-end pe-3">Applications</th></tr>
+            </thead>
+            <tbody>
+                {% for row in city_rows %}
+                <tr><td class="ps-3">{{ row.city }}</td><td class="text-end pe-3 fw-bold">{{ row.total }}</td></tr>
+                {% empty %}
+                <tr><td colspan="2" class="text-center py-3 text-muted">No application data yet.</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+    const statusCtx = document.getElementById('statusChart');
+    if (statusCtx) {
+        new Chart(statusCtx, {
+            type: 'doughnut',
+            data: {
+                labels: {{ status_labels_json|safe }},
+                datasets: [{ data: {{ status_counts_json|safe }}, backgroundColor: ['#0d6efd','#ffc107','#0dcaf0','#198754','#dc3545','#6c757d','#6610f2'] }]
+            }
+        });
+    }
+    const occCtx = document.getElementById('occupancyChart');
+    if (occCtx) {
+        new Chart(occCtx, {
+            type: 'bar',
+            data: {
+                labels: {{ occupancy_labels_json|safe }},
+                datasets: [{ label: 'Applications', data: {{ occupancy_counts_json|safe }}, backgroundColor: '#dc3545' }]
+            },
+            options: { plugins: { legend: { display: false } }, scales: { y: { beginAtZero: true, ticks: { stepSize: 1 } } } }
+        });
+    }
+});
+</script>
+{% endblock %}

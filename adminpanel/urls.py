@@ -26,6 +26,10 @@ urlpatterns = [
     path('noc/', views.noc_list, name='noc_list'),
     path('noc/issue/<int:app_id>/', views.noc_issue, name='noc_issue'),
 
+    # Reports & Analytics
+    path('reports/', views.reports, name='reports'),
+    path('reports/export-csv/', views.export_applications_csv, name='export_applications_csv'),
+
     # Admin Module landing page
     path('', views.admin_home, name='admin_home'),
 ]

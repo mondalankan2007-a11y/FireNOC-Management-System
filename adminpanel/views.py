@@ -1,3 +1,5 @@
+import csv
+import json
 from functools import wraps
 
 from django.contrib import messages
@@ -5,6 +7,8 @@ from django.contrib.auth import authenticate, login, logout
 from django.core.management import call_command
 from django.core.management.base import CommandError
 from django.core.paginator import Paginator
+from django.db.models import Count
+from django.http import HttpResponse
 from django.utils.http import urlencode
 from django.contrib.auth.models import User
 from django.db import transaction
@@ -475,6 +479,50 @@ def verify_certificate(request, number='', code=''):
         'number': number,
         'code': code,
     })
+
+
+@admin_required
+def reports(request):
+    """Analytics dashboard with Chart.js breakdowns and CSV export."""
+    status_rows = list(Application.objects.values('status').annotate(total=Count('id')).order_by('-total'))
+    occupancy_rows = list(Application.objects.values('occupancy_type').annotate(total=Count('id')).order_by('-total'))
+    city_rows = list(Application.objects.values('city').annotate(total=Count('id')).order_by('-total')[:8])
+
+    return render(request, 'adminpanel/reports.html', {
+        'total_applications': Application.objects.count(),
+        'total_nocs': NOC.objects.count(),
+        'status_labels_json': json.dumps([r['status'] for r in status_rows]),
+        'status_counts_json': json.dumps([r['total'] for r in status_rows]),
+        'occupancy_labels_json': json.dumps([r['occupancy_type'] for r in occupancy_rows]),
+        'occupancy_counts_json': json.dumps([r['total'] for r in occupancy_rows]),
+        'city_rows': city_rows,
+    })
+
+
+@admin_required
+def export_applications_csv(request):
+    """Download all Fire NOC applications as a CSV report."""
+    response = HttpResponse(content_type='text/csv')
+    response['Content-Disposition'] = 'attachment; filename="firenoc_applications_report.csv"'
+    writer = csv.writer(response)
+    writer.writerow([
+        'Application ID', 'Applicant Name', 'Email', 'Building Name',
+        'Occupancy Type', 'City', 'State', 'Status', 'Submitted At',
+    ])
+    for app in Application.objects.order_by('-created_at'):
+        writer.writerow([
+            app.application_id,
+            app.full_name,
+            app.email,
+            app.building_name,
+            app.get_occupancy_type_display(),
+            app.city,
+            app.state,
+            app.get_status_display(),
+            app.created_at.strftime('%Y-%m-%d %H:%M'),
+        ])
+    return response
+
 
 
 @admin_required

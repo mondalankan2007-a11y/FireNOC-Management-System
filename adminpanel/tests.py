@@ -2735,3 +2735,34 @@ class PublicVerificationPageTests(TestCase):
                 drawn[row][col + offset] = 1
 
         self.assertEqual(drawn, expected)
+
+
+class ReportsAndCSVExportTests(TestCase):
+    """Tests for Admin analytics reports view and CSV export."""
+
+    def setUp(self):
+        self.admin = User.objects.create_user(
+            'report_admin', 'report_admin@example.com', 'pw', is_staff=True
+        )
+        self.applicant = User.objects.create_user(
+            'report_app', 'report_app@example.com', 'pw'
+        )
+        self.app = make_application(self.applicant)
+
+    def test_reports_dashboard_requires_admin_and_renders_charts(self):
+        reports_url = reverse('adminpanel:reports')
+        self.assertEqual(self.client.get(reports_url).status_code, 302)
+
+        self.client.force_login(self.admin)
+        resp = self.client.get(reports_url)
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, 'Departmental Analytics')
+        self.assertContains(resp, 'statusChart')
+
+    def test_export_applications_csv(self):
+        self.client.force_login(self.admin)
+        resp = self.client.get(reverse('adminpanel:export_applications_csv'))
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp['Content-Type'], 'text/csv')
+        self.assertIn(self.app.application_id, resp.content.decode('utf-8'))
+
