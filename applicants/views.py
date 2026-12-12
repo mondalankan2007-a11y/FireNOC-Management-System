@@ -13,7 +13,7 @@ from django.core.paginator import Paginator
 from django.core.validators import validate_email
 from django.db import transaction
 from django.db.models import Q
-from django.http import HttpResponse, Http404
+from django.http import FileResponse, HttpResponse, Http404
 from django.shortcuts import render, redirect, get_object_or_404
 from django.urls import reverse
 from django.utils import timezone
@@ -1950,6 +1950,37 @@ def application_fee(request, application_id):
         'application': application,
         'payment': payment,
     })
+
+
+@login_required(login_url='login')
+def download_document(request, document_id):
+    """
+    Protected document download endpoint.
+    Allows access only to the owning applicant, an authorized Fire Officer,
+    or an administrator. Prevents direct unauthenticated MEDIA_URL guessing.
+    """
+    from officers.views import is_officer
+
+    doc = get_object_or_404(
+        ApplicationDocument.objects.select_related('application'),
+        pk=document_id,
+    )
+    is_owner = doc.application.applicant_id == request.user.pk
+    if not (is_owner or is_officer(request.user) or request.user.is_staff):
+        raise Http404("Document not found.")
+
+    if not doc.file:
+        raise Http404("File missing.")
+
+    try:
+        return FileResponse(
+            doc.file.open('rb'),
+            as_attachment=False,
+            filename=os.path.basename(doc.file.name),
+        )
+    except FileNotFoundError:
+        raise Http404("File not found on storage.")
+
 
 
 

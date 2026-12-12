@@ -2967,6 +2967,34 @@ class ApplicantModuleIntegrationTests(TestCase):
         self.client.force_login(self.applicant_2)
         self.assertEqual(self.client.get(fee_url).status_code, 404)
 
+    def test_13_protected_document_download_and_password_reset(self):
+        """Document download enforces ownership and password reset page loads."""
+        from applicants.models import ApplicationDocument
+        from django.core.files.uploadedfile import SimpleUploadedFile
+
+        doc = ApplicationDocument.objects.create(
+            application=self.app_pending,
+            document_type='FIRE_SAFETY_PLAN',
+            document_name='plan.pdf',
+            file=SimpleUploadedFile('plan.pdf', b'%PDF-1.4 test', content_type='application/pdf'),
+        )
+        dl_url = reverse('applicants:download_document', args=[doc.pk])
+
+        # Owner allowed
+        self.client.force_login(self.applicant_1)
+        resp_owner = self.client.get(dl_url)
+        self.assertEqual(resp_owner.status_code, 200)
+        self.assertEqual(b''.join(resp_owner.streaming_content), b'%PDF-1.4 test')
+
+        # Another applicant blocked with 404
+        self.client.force_login(self.applicant_2)
+        self.assertEqual(self.client.get(dl_url).status_code, 404)
+
+        # Password reset page renders
+        self.client.logout()
+        self.assertEqual(self.client.get(reverse('password_reset')).status_code, 200)
+
+
 
 
 

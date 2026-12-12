@@ -51,4 +51,7 @@ urlpatterns = [
 
     # Fee Payment & Receipt
     path('applications/<int:application_id>/fee/', views.application_fee, name='application_fee'),
+
+    # Protected Document Download
+    path('documents/<int:document_id>/download/', views.download_document, name='download_document'),
 ]

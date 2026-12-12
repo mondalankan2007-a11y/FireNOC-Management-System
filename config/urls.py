@@ -3,6 +3,7 @@ URL configuration for FireNOC-Management-System project.
 """
 
 from django.contrib import admin
+from django.contrib.auth import views as auth_views
 from django.urls import path, include
 from django.conf import settings
 from django.conf.urls.static import static
@@ -58,6 +59,12 @@ urlpatterns = [
     path('deficiencies/', my_deficiencies, name='my_deficiencies_root'),
     path('my-nocs/', my_nocs, name='my_nocs_root'),
     path('profile/', profile, name='profile_root'),
+
+    # Password Reset Flow
+    path('password-reset/', auth_views.PasswordResetView.as_view(), name='password_reset'),
+    path('password-reset/done/', auth_views.PasswordResetDoneView.as_view(), name='password_reset_done'),
+    path('reset/<uidb64>/<token>/', auth_views.PasswordResetConfirmView.as_view(), name='password_reset_confirm'),
+    path('reset/done/', auth_views.PasswordResetCompleteView.as_view(), name='password_reset_complete'),
 ]
 
 # Serve media files in development environment

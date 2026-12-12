@@ -296,7 +296,7 @@
                                     <td class="text-end pe-3">
                                         <div class="btn-group btn-group-sm">
                                             {% if doc.file %}
-                                            <a href="{{ doc.file.url }}" target="_blank"
+                                            <a href="{% url 'applicants:download_document' doc.id %}" target="_blank"
                                                 class="btn btn-outline-secondary" title="View / Download file">
                                                 <i class="bi bi-eye"></i>
                                             </a>
