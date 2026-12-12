@@ -2918,4 +2918,32 @@ class ApplicantModuleIntegrationTests(TestCase):
         self.assertEqual(profile.mobile_number, '9876500000')
         self.assertEqual(profile.full_name, 'Ankan Kumar Mondal')
 
+    def test_11_notifications_and_renewal_prefill(self):
+        """Applicants can view/mark notifications as read and pre-fill NOC renewal."""
+        from applicants.models import Notification
+
+        notif = Notification.objects.create(
+            user=self.applicant_1,
+            application=self.app_approved,
+            title='NOC Ready',
+            message='Your certificate is ready for download.',
+            link=self.certificate_url,
+        )
+        self.client.force_login(self.applicant_1)
+
+        resp_list = self.client.get(reverse('applicants:notifications'))
+        self.assertEqual(resp_list.status_code, 200)
+        self.assertContains(resp_list, 'NOC Ready')
+
+        resp_read = self.client.get(reverse('applicants:notification_mark_read', args=[notif.pk]))
+        self.assertEqual(resp_read.status_code, 302)
+        notif.refresh_from_db()
+        self.assertTrue(notif.is_read)
+
+        resp_renew = self.client.get(reverse('applicants:application_renew', args=[self.app_approved.pk]))
+        self.assertEqual(resp_renew.status_code, 200)
+        self.assertContains(resp_renew, 'Beta Complex')
+        self.assertContains(resp_renew, 'RENEWAL')
+
+
 

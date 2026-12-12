@@ -15,8 +15,9 @@ from django.db import transaction
 from django.db.models import Q
 from django.http import HttpResponse, Http404
 from django.shortcuts import render, redirect, get_object_or_404
+from django.urls import reverse
 from django.utils.http import url_has_allowed_host_and_scheme
-from .models import Application, ApplicationDocument
+from .models import Application, ApplicationDocument, Notification
 from officers.models import (
     Inspection,
     InspectionReport,
@@ -1838,4 +1839,75 @@ def profile(request):
         'user_applications_count': user_applications_count,
     }
     return render(request, 'applicants/profile.html', context)
+
+
+@login_required(login_url='login')
+def notifications_list(request):
+    """Display all notifications for the authenticated applicant."""
+    notifications = Notification.objects.filter(user=request.user).select_related('application')
+    if request.method == 'POST' and request.POST.get('action') == 'mark_all_read':
+        notifications.filter(is_read=False).update(is_read=True)
+        messages.success(request, 'All notifications marked as read.')
+        return redirect('applicants:notifications')
+    return render(request, 'applicants/notifications.html', {'notifications': notifications})
+
+
+@login_required(login_url='login')
+def notification_mark_read(request, notification_id):
+    """Mark a single notification as read and redirect to its target link if present."""
+    notif = get_object_or_404(Notification.objects.filter(user=request.user), pk=notification_id)
+    if not notif.is_read:
+        notif.is_read = True
+        notif.save(update_fields=['is_read'])
+    if notif.link and url_has_allowed_host_and_scheme(notif.link, allowed_hosts={request.get_host()}):
+        return redirect(notif.link)
+    return redirect('applicants:notifications')
+
+
+@login_required(login_url='login')
+def application_renew(request, application_id):
+    """
+    Pre-fill the Fire NOC application form for renewal using an existing
+    approved/issued application owned by the authenticated applicant.
+    """
+    source_app = get_object_or_404(
+        Application.objects.filter(
+            applicant=request.user,
+            status__in=['APPROVED', 'NOC_ISSUED'],
+        ),
+        pk=application_id,
+    )
+    current_year = datetime.date.today().year
+    prefill = {
+        'full_name': source_app.full_name,
+        'email': source_app.email,
+    }
+    form_data = {
+        'mobile_number': source_app.mobile_number,
+        'building_name': source_app.building_name,
+        'building_type': source_app.building_type,
+        'building_type_other': source_app.building_type_other,
+        'building_address': source_app.building_address,
+        'city': source_app.city,
+        'state': source_app.state,
+        'pin_code': source_app.pin_code,
+        'num_floors': str(source_app.num_floors),
+        'builtup_area': str(source_app.builtup_area),
+        'year_construction': str(source_app.year_construction),
+        'occupancy_type': source_app.occupancy_type,
+        'application_type': 'RENEWAL',
+        'purpose': f"Renewal of Fire NOC {source_app.application_id} for {source_app.building_name}",
+        'remarks': f"Previous NOC Reference: {source_app.application_id}",
+    }
+    messages.info(request, f"Pre-filled renewal application from {source_app.application_id}. Review and submit.")
+    return render(request, 'applicants/application_form.html', {
+        'prefill': prefill,
+        'form_data': form_data,
+        'errors': {},
+        'building_type_choices': Application.BUILDING_TYPE_CHOICES,
+        'occupancy_choices': Application.OCCUPANCY_CHOICES,
+        'application_type_choices': Application.APPLICATION_TYPE_CHOICES,
+        'current_year': current_year,
+    })
+
 

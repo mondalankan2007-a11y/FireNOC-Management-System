@@ -12,7 +12,7 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 
 from . import queries, services, statistics, verification
-from applicants.models import Application
+from applicants.models import Application, Notification
 from officers.models import OfficerProfile
 
 from .models import NOC, AuditLog
@@ -434,6 +434,14 @@ def noc_issue(request, app_id):
         for reason in refusal.reasons:
             messages.error(request, reason)
         return redirect('adminpanel:noc_list')
+
+    Notification.objects.create(
+        user=application.applicant,
+        application=application,
+        title=f"Fire NOC Issued: {noc.noc_number}",
+        message=f"Your Fire NOC for {application.building_name} has been issued (valid until {noc.valid_until:%d %b %Y}).",
+        link=reverse('applicants:noc_certificate', args=[application.pk]),
+    )
 
     messages.success(
         request,

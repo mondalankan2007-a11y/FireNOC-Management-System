@@ -220,3 +220,32 @@ class ApplicationDocument(models.Model):
 
     def __str__(self):
         return f"{self.document_name} ({self.get_document_type_display()})"
+
+
+class Notification(models.Model):
+    """In-app notification delivered to an applicant on workflow updates."""
+    user = models.ForeignKey(
+        User,
+        on_delete=models.CASCADE,
+        related_name='notifications',
+    )
+    application = models.ForeignKey(
+        Application,
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name='notifications',
+    )
+    title = models.CharField(max_length=150)
+    message = models.TextField(max_length=500)
+    link = models.CharField(max_length=255, blank=True, default='')
+    is_read = models.BooleanField(default=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-created_at']
+        verbose_name = 'Notification'
+        verbose_name_plural = 'Notifications'
+
+    def __str__(self):
+        return f"{self.user.username}: {self.title}"
